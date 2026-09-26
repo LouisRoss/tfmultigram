@@ -83,8 +83,9 @@ class TFLayerModule(tf.Module):
     expanded_firing_history = tf.broadcast_to(self.token_firing_history, [self.maxdistance, self.layer_size, self.layer_size])
     synaptic_contribution = tf.reduce_sum(expanded_firing_history * self.connections, axis=0)
     #token_firing = tf.reduce_sum(synaptic_contribution, axis=1)
-    token_firing = tf.math.count_nonzero(synaptic_contribution, axis=1)
-    return self.token_predictions.assign(tf.cast(token_firing, tf.int32)) # Softmax?
+    token_recent_firing = tf.squeeze(tf.reduce_sum(self.token_firing_history, axis=0), axis=0)
+    token_firing = tf.cast(tf.math.count_nonzero(synaptic_contribution, axis=1), tf.int32) - token_recent_firing
+    return self.token_predictions.assign(token_firing) # Softmax?
 
   def ClearState(self):
     self.tokens.assign(tf.zeros_like(self.tokens))
