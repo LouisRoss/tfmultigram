@@ -6,7 +6,7 @@ from tokenbase import TokenBase
 from tokenstring import TokenString
 from tokensourcebase import TokenSourceBase
 
-words_pattern = re.compile(r'([\w]+)(.)')
+words_pattern = re.compile(r"([\w]+)([\',.!?\s])")  # Pattern to match words followed by punctuation and optional whitespace
 
 class TokenSourceDataset(TokenSourceBase):
     """
@@ -111,7 +111,7 @@ class TokenSourceDataset(TokenSourceBase):
         if self.current_delimiter != ' ':
             # If the current delimiter is not a space, return it as a token
             token = TokenString(self.current_delimiter)
-            if self.current_delimiter == '.':
+            if self.current_delimiter in '.!?':
                 token.end_of_line = True
             self.current_delimiter = ' '
             return token
