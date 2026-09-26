@@ -234,7 +234,8 @@ def ExamineSynapticContribution(layer: TFLayerModule, indexes: list[int]):
   layer_contribution = expanded_firing_history * layer.connections
   synaptic_contribution = tf.reduce_sum(layer_contribution, axis=0)
   #synaptic_contribution_sum = tf.reduce_sum(synaptic_contribution, axis=1)
-  synaptic_contribution_sum = tf.math.count_nonzero(synaptic_contribution, axis=1)
+  token_recent_firing = tf.squeeze(tf.reduce_sum(layer.token_firing_history, axis=0), axis=0)
+  synaptic_contribution_sum = tf.cast(tf.math.count_nonzero(synaptic_contribution, axis=1), tf.int32) - token_recent_firing
   collected_synapses = tf.gather(synaptic_contribution, indexes, axis=1)
 
   synaptic_contribution_data = []
