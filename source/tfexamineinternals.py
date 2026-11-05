@@ -220,6 +220,153 @@ def ExamineConnections(layer: TFLayerModule, indexes: list[int]):
     writer = csv.writer(connection_file)
     writer.writerows(connection_data)
 
+def EscapeTokenName(column_name: str) -> str:
+  # Escape column names that are not valid identifiers
+  if column_name == '>>>':
+    return f'start_of_sequence'
+  elif column_name == 'in':
+    return f'in_'
+  elif column_name == 'to':
+    return f'to_'
+  elif column_name == 'at': 
+    return f'at_'
+  elif column_name == 'with':
+    return f'with_'
+  elif column_name == 'from':
+    return f'from_'
+  elif column_name == 'where':
+    return f'where_'
+  elif column_name == 'join':
+    return f'join_'
+  elif column_name == 'then':
+    return f'then_'
+  elif column_name == 'right':
+    return f'right_'
+  elif column_name == 'left':
+    return f'left_'
+  elif column_name == 'some':
+    return f'some_'
+  elif column_name == 'on':
+    return f'on_'
+  elif column_name == 'only':
+    return f'only_'
+  elif column_name == 'into':
+    return f'into_'
+  elif column_name == 'as':
+    return f'as_'
+  elif column_name == 'by':
+    return f'by_'
+  elif column_name == 'and':
+    return f'and_'
+  elif column_name == 'not':
+    return f'not_'
+  elif column_name == 'true':
+    return f'true_'
+  elif column_name == 'false':
+    return f'false_'
+  elif column_name == 'for':
+    return f'for_'
+  elif column_name == 'of':
+    return f'of_'
+  elif column_name == 'is':
+    return f'is_'
+  elif column_name == 'do':
+    return f'do_'
+  elif column_name == 'or':
+    return f'or_'
+  elif column_name == 'end':
+    return f'end_'
+  elif column_name == 'fixing':
+    return f'fixing_'
+  elif column_name == 'having':
+    return f'having_'
+  elif column_name == 'returning':
+    return f'returning_'
+  elif column_name == 'both':
+    return f'both_'
+  elif column_name == 'case':
+    return f'case_'
+  elif column_name == 'when':
+    return f'when_'
+  elif column_name == 'else':
+    return f'else_'
+  elif column_name == 'after':
+    return f'after_'
+  elif column_name == 'before':
+    return f'before_'
+  elif column_name == 'over':
+    return f'over_'
+  elif column_name == 'under':
+    return f'under_'
+  elif column_name == 'between':
+    return f'between_'
+  elif column_name == 'through':
+    return f'through_'
+  elif column_name == 'across':
+    return f'across_'
+  elif column_name == 'freeze':
+    return f'freeze_'
+  elif column_name == 'create':
+    return f'create_'
+  elif column_name == 'like':
+    return f'like_'
+  elif column_name == 'any':
+    return f'any_'
+  elif column_name == 'all':
+    return f'all_'
+  elif column_name == 'full':
+    return f'full_'
+  elif column_name == 'unique':
+    return f'unique_'
+  elif column_name == 'group':
+    return f'group_'
+  elif column_name == 'using':
+    return f'using_'
+  elif column_name == 'show':
+    return f'show_'
+  elif column_name == 'window':
+    return f'window_'
+  elif column_name == 'table':
+    return f'table_'
+  elif column_name == 'column':
+    return f'column_'
+  elif column_name == 'row':
+    return f'row_'
+  elif column_name == '.':
+    return f'period_'
+  elif column_name == ',':
+    return f'comma_'
+  elif column_name == '?':
+    return f'question_'
+  elif column_name == '!':
+    return f'exclamation_'
+  elif column_name == ':':
+    return f'colon_'
+  elif column_name == ';':
+    return f'semicolon_'
+  elif column_name == '-':
+    return f'dash_'
+  elif column_name == '"':
+    return f'doublequote_'
+  elif column_name == "'":
+    return f'singlequote_'
+  elif column_name == '(':
+    return f'openparen_'
+  elif column_name == ')':
+    return f'closeparen_'
+  elif column_name == '[':
+    return f'openbracket_'
+  elif column_name == ']':
+    return f'closebracket_'
+  elif column_name == '8':
+    return f'eight_'
+  elif column_name == '3':
+    return f'three_'
+
+  return column_name
+
+
+
 
 def ExamineSynapticContribution(layer: TFLayerModule, indexes: list[int]):
   """
@@ -228,7 +375,7 @@ def ExamineSynapticContribution(layer: TFLayerModule, indexes: list[int]):
   if len(indexes) == 0:
     indexes = list(range(layer.configuration.GetLayerSize()))
   token_names = [layer.token_strings[i].numpy().decode('utf-8') for i in indexes]
-  token_names = [token_name for token_name in token_names if token_name != '']
+  token_names = [EscapeTokenName(token_name) for token_name in token_names if token_name != '']
 
   expanded_firing_history = tf.broadcast_to(layer.token_firing_history, [layer.configuration.GetMaxDistance(), layer.configuration.GetLayerSize(), layer.configuration.GetLayerSize()])
   layer_contribution = expanded_firing_history * layer.connections
@@ -241,9 +388,10 @@ def ExamineSynapticContribution(layer: TFLayerModule, indexes: list[int]):
   synaptic_contribution_data = []
   synaptic_contribution_data.append(['Distance', 'Token', 'Total'] + token_names)
   distance = 0
-  for index in range(len(synaptic_contribution)):
-    synaptic_contribution_row = collected_synapses[index].numpy()
-    synaptic_contribution_data.append([f'{distance}', layer.token_strings[index].numpy().decode('utf-8'), str(synaptic_contribution_sum[index].numpy())] + list(map(str, synaptic_contribution_row)))
+  for index in range(len(token_names)):
+    synaptic_contribution_row = collected_synapses[index][:len(token_names)].numpy()
+    token_name = EscapeTokenName(layer.token_strings[index].numpy().decode("utf-8"))
+    synaptic_contribution_data.append([f'{distance}', token_name, str(synaptic_contribution_sum[index].numpy())] + list(map(str, synaptic_contribution_row)))
 
   for layer_no in range(layer.configuration.GetMaxDistance()):
     distance += 1
@@ -251,13 +399,14 @@ def ExamineSynapticContribution(layer: TFLayerModule, indexes: list[int]):
     layer_synaptic_contribution_sum = tf.reduce_sum(layer_synaptic_contribution, axis=1)
     collected_layer_synaptic_contribution = tf.gather(layer_synaptic_contribution, indexes, axis=1)
 
-    for index in range(len(synaptic_contribution)):
-      layer_synaptic_contribution_row = collected_layer_synaptic_contribution[index].numpy()
-      synaptic_contribution_data.append([f'{distance}', layer.token_strings[index].numpy().decode('utf-8'), str(layer_synaptic_contribution_sum[index].numpy())] + list(map(str, layer_synaptic_contribution_row)))
+    for index in range(len(token_names)):
+      layer_synaptic_contribution_row = collected_layer_synaptic_contribution[index][:len(token_names)].numpy()
+      token_name = EscapeTokenName(layer.token_strings[index].numpy().decode("utf-8"))
+      synaptic_contribution_data.append([f'{distance}', token_name, str(layer_synaptic_contribution_sum[index].numpy())] + list(map(str, layer_synaptic_contribution_row)))
 
   synapticcontributionfilename = GetCurrentInternalFolder() + str(runnumber) + '_synaptic_contribution.csv'
   with open(synapticcontributionfilename, mode='w', newline='', encoding='utf-8') as synaptic_file:
-    writer = csv.writer(synaptic_file)
+    writer = csv.writer(synaptic_file, quoting=csv.QUOTE_ALL, quotechar='"')
     writer.writerows(synaptic_contribution_data)
 
 
