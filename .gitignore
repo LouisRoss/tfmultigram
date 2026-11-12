@@ -176,3 +176,5 @@ tf/*
 
 # Documentation backups
 documentation/\.~*
+internal_data/*
+*.duckdb
