@@ -104,6 +104,7 @@ def Run(simulationNumber: int, configuration: MultigramConfiguration, prompt: li
   #print(token_predictions, flush=True)
   min_settings = {
     "options": [
+      ExaminationOption.TOKEN_FIRING_HISTORY,
       ExaminationOption.SYNAPTIC_CONTRIBUTION
     ],
     "indexes": []
@@ -191,5 +192,5 @@ if __name__ == "__main__":
 
   # Figure out a better way.
   #prompt = ['they', 'also', 'helped']
-  prompt = ['once', 'upon', 'a', 'time', ',', 'in']
+  prompt = ['once', 'upon', 'a', 'time', ',', 'in', 'a', 'land']
   Run(simulationNumber, configuration, prompt)
