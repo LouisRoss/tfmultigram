@@ -1,3 +1,4 @@
+from collections import defaultdict
 import os
 import shutil
 import sys
@@ -39,6 +40,77 @@ def InitializeDuckDB(con):
         """)
         print(f'Created table {synaptic_table_name} from {csv_file}')
 
+def QueryTokensWithNonZeroSum(con, sequence: int, distance: int):
+    # Fetch column names for the specified distance table
+    columns = con.execute(f"""
+        SELECT column_name 
+        FROM information_schema.columns 
+        WHERE table_name = 'synaptic_contribution_{sequence}' 
+        AND data_type IN ('BIGINT', 'INTEGER', 'DOUBLE', 'FLOAT')
+    """).fetchall()
+    column_names = [col[0] for col in columns[3:]]
+
+    # Build a query to check which ones have a non-zero sum
+    sum_checks = ", ".join([f"SUM({c}) AS {c}" for c in column_names])
+    sums_result = con.execute(f"SELECT {sum_checks} FROM synaptic_contribution_{sequence} WHERE distance = {distance}").fetchone()
+
+    # Keep only columns where the sum is not zero
+    active_columns = [
+        name for name, total in zip(column_names, sums_result) if total != 0
+    ]
+    predicates = " AND ".join([f"{c} != 0" for c in active_columns])
+
+    # Query your final data with just the active columns
+    print(f'Active columns with non-zero sum for distance {distance}: {active_columns}')
+    final_query = f"SELECT token, {', '.join(active_columns)} FROM synaptic_contribution_{sequence} WHERE distance = {distance} AND {predicates}"
+    df = con.execute(final_query).df()
+    print(df)
+    return df, active_columns
+
+def ChainQueryTokensWithNonZeroSum(con):
+    for sequence in range(1, 9):  # Assuming distances from 1 to 5
+        arbiter = {}
+        for distance in range(1, sequence + 1):
+          df, active_tokens = QueryTokensWithNonZeroSum(con, sequence, distance)
+          #print(df)
+          activations = df.to_dict(orient='records')
+          #print(activations)
+          sorted_items = sorted(activations, key=lambda item: list(item.values())[1], reverse=True)
+          for item in sorted_items[:5]:
+              values = list(item.values())
+              print(f"{values[0]}: {values[1]}")
+
+          if distance == 1:
+            for activation in activations:
+                token = activation['Token']
+                # Minimize end-of-sentence so that any other token is more likely to be chosen as the next token
+                if token in ['period_', 'question_', 'exclamation_']:
+                    arbiter[token] = 1
+                else:
+                    arbiter[token] = list(activation.values())[1]  # Assuming the first value after 'token' is the relevant one
+            print(f'Initial activations for sequence {sequence}: {dict(arbiter)}')
+          else:
+            #print(f'Activation keys for sequence {sequence}, distance {distance}: {[activation["Token"] for activation in activations]}')
+            common_tokens = set(arbiter.keys()).intersection({activation['Token'] for activation in activations})
+            print(f'Common tokens for sequence {sequence}, distance {distance}: {common_tokens}')
+            arbiter_temp = {}
+            for token in common_tokens:
+                #arbiter[token] = list(next((activation for activation in activations if activation['Token'] == token), {}).values())[1]
+                activation_value = 0
+                for activation in activations:
+                    if activation['Token'] == token:
+                        # Minimize end-of-sentence so that any other token is more likely to be chosen as the next token
+                        if token in ['period_', 'question_', 'exclamation_']:
+                            activation_value = 1
+                        else:
+                            activation_value = list(activation.values())[1]
+                        break
+                arbiter_temp[token] = arbiter[token] + activation_value
+            arbiter = arbiter_temp  # Update the original arbiter with the new values
+        print(f'Aggregated activations for sequence {sequence}: {arbiter}')
+        print(f'Predicted next token for sequence {sequence}: {max(arbiter, key=arbiter.get)}')
+        print()
+
 
 def Run(internal_number):
     if internal_number >= 0:
@@ -55,39 +127,8 @@ def Run(internal_number):
 
         InitializeDuckDB(con)
 
-    columns = con.execute("""
-        SELECT column_name 
-        FROM information_schema.columns 
-        WHERE table_name = 'synaptic_contribution_1' 
-        AND data_type IN ('BIGINT', 'INTEGER', 'DOUBLE', 'FLOAT')
-    """).fetchall()
-    print(f'Fetched {len(columns)} columns from synaptic_contribution_1 table.')
-    #column_names = [col[0] for col in columns if not col[0].isnumeric() and col[0] not in ('.', ',', '?', '>>>', '"', "'", '(', ')', '[', ']', '{', '}', '-', '_', '=', '+', '*', '/', '\\', '|', ':', ';', '<', '>', '!', '@', '#', '$', '%', '^', '&', 'in', 'to', 'at', 'with', 'on', 'and', 'not', 
-    #                                                                                       'for', 'of', 'the', 'a', 'an', 'is', 'are', 'was', 'were', 'be', 'been', 'being', 'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would', 'shall', 'should', 'can', 'could', 'may', 'might', 'must', 'both', 'when', 'freeze', 'like', 'full')]
-
-    column_names = [col[0] for col in columns]
-    #print(f'Column names: {column_names}')
-    #column_names = ['once']
-
-    # 2. Build a query to check which ones have a non-zero sum
-    sum_checks = ", ".join([f"SUM({c}) AS {c}" for c in column_names])
-    print(f'Sum checks query: {sum_checks}')
-    #print(f'SELECT SUM({column_names[2]}) AS {column_names[2]} FROM synaptic_contribution_1')
-    #sums_result = con.execute(f'SELECT SUM({column_names[2]}) AS start_of_seq FROM synaptic_contribution_1').fetchone()
-    #sums_result = con.execute(f"SELECT SUM(once) as once FROM synaptic_contribution_1").fetchone()
-    sums_result = con.execute(f"SELECT {sum_checks} FROM synaptic_contribution_1").fetchone()
-    print(f'Sums: {sums_result[0]}')
-    #sums_result = con.execute(f"SELECT SUM(once) as once, SUM(upon) as upon, SUM(time) as time FROM synaptic_contribution_1").fetchall()
-
-    # 3. Keep only columns where the sum is not zero
-    active_columns = [
-        name for name, total in zip(column_names, sums_result) if total != 0
-    ]
-    print(f'Active columns with non-zero sum: {active_columns}')
-
-    # 4. Query your final data with just the active columns
-    final_query = f"SELECT token, {', '.join(active_columns)} FROM synaptic_contribution_1 WHERE distance = 1 AND once > 0"
-    df = con.execute(final_query).df()
+    df = ChainQueryTokensWithNonZeroSum(con)
+    #df = QueryTokensWithNonZeroSum(con, 1, 1, 'once')
     print(df)
 
     # Example query to fetch data from the synaptic_contribution table
