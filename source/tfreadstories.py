@@ -72,24 +72,30 @@ def Run(configuration: MultigramConfiguration):
 
   layer = TFLayerModule(configuration)
 
-  with TokenSourceDataset("roneneldan/TinyStories", 200) as token_source:
-    print(f'Processing tokens into data folder {datafolder}')
-    start_of_line_embedding = Get_embedding('>>>')
-    layer(tf.constant(datafolder), tf.constant('>>>'), tf.constant(start_of_line_embedding), tf.constant(False), tf.constant(False))
-    while token_source.IsInputAvailable():
-      token = token_source.GetNext()
-      print(f'{token.token_raw}', end=' ')
-      embedding = Get_embedding(token.token_raw)
-      layer(tf.constant(datafolder), tf.constant(token.token_raw), tf.constant(embedding), tf.constant(token.end_of_line), tf.constant(False))
-      if token.end_of_line:
-        layer(tf.constant(datafolder), tf.constant('>>>'), tf.constant(start_of_line_embedding), tf.constant(False), tf.constant(False))
-        print()
+  with open(datafolder + 'stories.txt', 'w', encoding='utf-8') as story_file:
+    with TokenSourceDataset("roneneldan/TinyStories", 200) as token_source:
+      print(f'Processing tokens into data folder {datafolder}')
+      current_story = token_source.current_story
+      start_of_line_embedding = Get_embedding('>>>')
+      layer(tf.constant(datafolder), tf.constant('>>>'), tf.constant(start_of_line_embedding), tf.constant(False), tf.constant(False))
+      while token_source.IsInputAvailable():
+        token = token_source.GetNext()
+        if current_story != token_source.current_story:
+          current_story = token_source.current_story
+          story_file.write('\n')
+        story_file.write(f'{token.token_raw} ')
+        embedding = Get_embedding(token.token_raw)
+        layer(tf.constant(datafolder), tf.constant(token.token_raw), tf.constant(embedding), tf.constant(token.end_of_line), tf.constant(False))
+        if token.end_of_line:
+          layer(tf.constant(datafolder), tf.constant('>>>'), tf.constant(start_of_line_embedding), tf.constant(False), tf.constant(False))
+          story_file.write('\n')
 
-  layer(tf.constant(datafolder), tf.constant('>>>'), tf.constant(start_of_line_embedding), tf.constant(False), tf.constant(True))
 
-  if embeddings_dirty:
-    with open("/record/embeddings.json", "w") as f:
-      json.dump(embedding_map, f, indent=4)  # indent adds readability
+    layer(tf.constant(datafolder), tf.constant('>>>'), tf.constant(start_of_line_embedding), tf.constant(False), tf.constant(True))
+
+    if embeddings_dirty:
+      with open("/record/embeddings.json", "w") as f:
+        json.dump(embedding_map, f, indent=4)  # indent adds readability
 
 def Get_embedding(token: str) -> list[float]:
   global embeddings_dirty
