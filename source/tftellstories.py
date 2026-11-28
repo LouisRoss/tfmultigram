@@ -29,7 +29,7 @@ embeddings_dirty = False
 embedding_map = {}
 client = Client(OLLAMA_URL)
 
-settings = {
+instrumentation_settings = {
   "options": [
     ExaminationOption.TOKEN_HISTORY,
     ExaminationOption.TOKEN_FIRING_HISTORY,
@@ -39,6 +39,13 @@ settings = {
   "indexes": []
 }
 
+min_settings = {
+  "options": [
+  ],
+  "indexes": []
+}
+
+settings = instrumentation_settings
 
 
 def MakeSimulationFolder(simulationNumber):
@@ -68,6 +75,20 @@ def PrintTokenPredictions(layer: TFLayerModule, threshold: int = 20):
   print()
 """
 
+def FilterTokenPredictions(layer: TFLayerModule, predicted_indices: list[int]) -> None:
+  """
+  Filter the token predictions from the layer based on a threshold.
+  Returns a list of predicted tokens that exceed the threshold.
+  """
+  token_indices = predicted_indices
+  for predicted_token_index in token_indices:
+    predicted_token = layer.token_strings[predicted_token_index].numpy().decode('utf-8')
+    if IsEndOfLine(predicted_token):
+      layer.token_predictions[predicted_token_index].assign(1)  # Set a minimal probability for end-of-line tokens to avoid stopping the story prematurely.
+    if predicted_token in [',']:
+      layer.token_predictions[predicted_token_index].assign(2)  # Set a minimal probability for end-of-sentence tokens to avoid stopping the story prematurely.
+
+
 def Run(simulationNumber: int, configuration: MultigramConfiguration, prompt: list[str]):
   """
   Run the simulation described by the given configuration.
@@ -91,6 +112,7 @@ def Run(simulationNumber: int, configuration: MultigramConfiguration, prompt: li
   #settings['indexes'] = [Get_token_index(layer, token) for token in prompt]
 
   print(f'Generating tokens from data folder {datafolder}')
+  print(f'Calling model with start token ">>>"')
   start_of_line_embedding = Get_embedding('>>>')
   layer(tf.constant(datafolder), tf.constant('>>>'), tf.constant(start_of_line_embedding), tf.constant(False), tf.constant(False))
   PrintTokenPredictions(layer, 1)
@@ -102,21 +124,13 @@ def Run(simulationNumber: int, configuration: MultigramConfiguration, prompt: li
   #    print(f'{predicted_token}({token})', end=' ', flush=True)
 
   #print(token_predictions, flush=True)
-  min_settings = {
-    "options": [
-      ExaminationOption.TOKEN_FIRING_HISTORY,
-      ExaminationOption.SYNAPTIC_CONTRIBUTION
-    ],
-    "indexes": []
-  }
-
   for token in prompt:
     embedding = Get_embedding(token)
     end_of_line = IsEndOfLine(token)
     print(f'Calling model with prompt token "{token}"')
     layer(tf.constant(datafolder), tf.constant(token), tf.constant(embedding), tf.constant(end_of_line), tf.constant(False))
     PrintTokenPredictions(layer, 1)
-    ExamineLayerState(layer, min_settings)
+    ExamineLayerState(layer, settings)
     if end_of_line:
       layer(tf.constant(datafolder), tf.constant('>>>'), tf.constant(start_of_line_embedding), tf.constant(False), tf.constant(False))
     print()
@@ -124,12 +138,17 @@ def Run(simulationNumber: int, configuration: MultigramConfiguration, prompt: li
   story_done = False
   while not story_done:
     # Get the next token prediction from the layer.
-    token_predictions = layer.token_predictions.numpy()
-    #print(token_predictions, flush=True)
-    predicted_indices = tf.squeeze(tf.where(token_predictions == tf.reduce_max(token_predictions)), axis=-1).numpy()
-    predicted_token_index = np.random.choice(predicted_indices)  # Randomly choose among the highest predictions
-    #predicted_token_index = np.argmax(token_predictions)
+    #token_predictions = layer.token_predictions.numpy()
+    predicted_indices = tf.squeeze(tf.where(layer.token_predictions), axis=-1).numpy()
+    FilterTokenPredictions(layer, predicted_indices)
+    predicted_token_index = np.argmax(layer.token_predictions.numpy())
     predicted_token = layer.token_strings[predicted_token_index].numpy().decode('utf-8')
+
+    #print(token_predictions, flush=True)
+    #predicted_indices = tf.squeeze(tf.where(token_predictions == tf.reduce_max(token_predictions)), axis=-1).numpy()
+    #predicted_token_index = np.random.choice(predicted_indices)  # Randomly choose among the highest predictions
+    #predicted_token_index = np.argmax(token_predictions)
+    #predicted_token = layer.token_strings[predicted_token_index].numpy().decode('utf-8')
 
     embedding = Get_embedding(predicted_token)
     end_of_line = IsEndOfLine(predicted_token)
@@ -138,14 +157,16 @@ def Run(simulationNumber: int, configuration: MultigramConfiguration, prompt: li
     print(f'Calling model with predicted token "{predicted_token}"')
     layer(tf.constant(datafolder), tf.constant(predicted_token), tf.constant(embedding), tf.constant(end_of_line), tf.constant(False))
     PrintTokenPredictions(layer, 1)
+    ExamineLayerState(layer, settings)
 
-    print(predicted_token, end=' ', flush=True)
+    #print(predicted_token, end=' ', flush=True)
 
     if end_of_line:
       # If we reach the end of a line, we can decide to stop or continue based on some condition.
       # For this example, let's just stop after one line for demonstration purposes.
       story_done = True
-      print()  # Print a newline after the story is done.
+
+    print()  # Print a newline after the story is done.
 
   # Flip the last parameter to True if we want to save the state of the layer after processing the prompt.
   layer(tf.constant(datafolder), tf.constant('>>>'), tf.constant(start_of_line_embedding), tf.constant(False), tf.constant(False))
@@ -174,7 +195,7 @@ def Get_embedding(token: str) -> list[float]:
 # Execution starts here.
 if __name__ == "__main__":
   if len(sys.argv) < 2:
-    print(f'Usage: {sys.argv[0]} <simulation number> [iterations]')
+    print(f'Usage: {sys.argv[0]} <simulation number> [-i]') # optional -i indicates no instrumentation.
     exit(0)
 
   simulationNumber = int(sys.argv[1])
@@ -188,9 +209,16 @@ if __name__ == "__main__":
         exit(0)
 
   if len(sys.argv) > 2:
-    configuration.SetIterationCount(int(sys.argv[2]))
+    # Don't worry yet about the content of the second argument, just use it to indicate no instrumentation.
+    settings = min_settings
+
 
   # Figure out a better way.
   #prompt = ['they', 'also', 'helped']
-  prompt = ['once', 'upon', 'a', 'time', ',', 'in', 'a', 'land']
+  #prompt = ['once', 'upon', 'a', 'time', ',', 'in', 'a', 'land']
+  #prompt = ['so', ',', 'fin', 'swam']
+  #prompt = ['tim', 'went', 'to', 'his', 'friend', ',', 'sarah']
+  #prompt = ['she', 'put', 'her', 'hand']
+  #prompt = ['in', 'the', 'end', ',', 'tim', 'won']
+  prompt = ['from', 'that', 'night']
   Run(simulationNumber, configuration, prompt)
