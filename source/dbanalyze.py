@@ -102,13 +102,18 @@ def ChainQueryTokensWithNonZeroSum(con):
                         # Minimize end-of-sentence so that any other token is more likely to be chosen as the next token
                         if token in ['period_', 'question_', 'exclamation_']:
                             activation_value = 1
+                        elif token in ['comma_']:
+                            activation_value = 2
                         else:
                             activation_value = list(activation.values())[1]
                         break
                 arbiter_temp[token] = arbiter[token] + activation_value
             arbiter = arbiter_temp  # Update the original arbiter with the new values
         print(f'Aggregated activations for sequence {sequence}: {arbiter}')
-        print(f'Predicted next token for sequence {sequence}: {max(arbiter, key=arbiter.get)}')
+        if len(arbiter) > 0:
+            print(f'Predicted next token for sequence {sequence}: {max(arbiter, key=arbiter.get)}')
+        else:
+            print(f'No common tokens found for sequence {sequence}, no next token predicted.')
         print()
 
 
