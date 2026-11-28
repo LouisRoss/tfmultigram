@@ -140,7 +140,7 @@ def PrintTokenPredictions(layer: TFLayerModule, threshold: int = 20):
   """
   token_predictions = layer.token_predictions.numpy()
   max_prediction = np.max(token_predictions)
-  if max_prediction == 0:
+  if max_prediction < threshold:
     print(f'No token predictions above threshold {threshold}.')
   else:
     for i in range(len(token_predictions)):
