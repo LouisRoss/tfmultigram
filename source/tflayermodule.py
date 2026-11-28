@@ -45,6 +45,7 @@ class TFLayerModule(tf.Module):
     self.connections = tf.Variable(self.init_loader.InitializeConnections(), name='connections', trainable=False)
     self.activeconnections = tf.Variable(np.zeros((self.maxdistance, self.layer_size, self.layer_size), dtype=np.int32), name='activeconnections', trainable=False)
     self.connectedhistory = tf.Variable(np.zeros((self.maxdistance, self.layer_size, self.layer_size), dtype=np.int32), name='connectedhistory', trainable=False)
+    self.synaptic_contribution = tf.Variable(np.zeros((self.maxdistance, self.layer_size), dtype=np.int32), name='synaptic_contribution', trainable=False)
 
     self.tokens = tf.Variable(tf.zeros((self.layer_size, 1), dtype=tf.int32), name='tokens', trainable=False)
     self.token_activations = tf.Variable(tf.zeros((self.maxdistance, self.layer_size, 1), dtype=tf.int32), name='token_activations', trainable=False)
@@ -80,13 +81,24 @@ class TFLayerModule(tf.Module):
     self.token_firing.assign(self.tokens * self.maxdistance)
     self.token_firing_history.assign(tf.concat([tf.expand_dims(tf.transpose(self.token_firing), 0), self.token_firing_history[:-1]], axis=0))
     self.token_firing_history.assign(tf.maximum(tf.subtract(self.token_firing_history, 1), 0))
-    #expanded_firing_history = tf.broadcast_to(self.token_firing_history, [self.maxdistance, self.layer_size, self.layer_size])
-    expanded_firing_history = tf.broadcast_to(self.token_firing, [self.maxdistance, self.layer_size, self.layer_size])
-    synaptic_contribution = tf.reduce_sum(expanded_firing_history * self.connections, axis=0)
-    token_firing = tf.reduce_sum(synaptic_contribution, axis=1)
+    expanded_firing_history = tf.broadcast_to(self.token_firing_history, [self.maxdistance, self.layer_size, self.layer_size])
+    layer_contribution = expanded_firing_history * self.connections
+    self.synaptic_contribution.assign(tf.reduce_sum(layer_contribution, axis=2))
+    mask = tf.cast(self.synaptic_contribution > 0, tf.int32)
+    streaks = tf.scan(fn=lambda accum,curr_row: (accum + curr_row) * curr_row, elems=mask, initializer=tf.zeros_like(mask)[0])
+    col_max_streaks = tf.reduce_max(streaks, axis=0)
+    best_col = tf.argmax(col_max_streaks, output_type=tf.int32)
+    all_best_cols = tf.cast(col_max_streaks == col_max_streaks[best_col], tf.int32)
+    self.token_predictions.assign(tf.reduce_sum(self.synaptic_contribution, axis=0) * all_best_cols)
     #token_recent_firing = tf.squeeze(tf.reduce_sum(self.token_firing_history, axis=0), axis=0)
-    #token_firing = tf.cast(tf.math.count_nonzero(synaptic_contribution, axis=1), tf.int32) - token_recent_firing
-    return self.token_predictions.assign(token_firing) # Softmax?
+    #synaptic_contribution_sum = tf.cast(tf.math.count_nonzero(synaptic_contribution, axis=1), tf.int32) - token_recent_firing
+
+    return self.token_predictions
+
+  def PredictNextToken(self):
+    self.token_predictions.assign(tf.reduce_sum(tf.reduce_sum(self.activeconnections * self.connections, axis=0), axis=0))
+
+    return self.token_predictions
 
   def ClearState(self):
     self.tokens.assign(tf.zeros_like(self.tokens))
@@ -129,7 +141,7 @@ class TFLayerModule(tf.Module):
 
   def FinalizeTick(self, datafolder):
     tf.print('Finalizing tick, saving data to', datafolder)
-    tf.print(self.token_strings, summarize=-1, sep=', ')
+    #tf.print(self.token_strings, summarize=-1, sep=', ')
 
     # Serialize the tensor structure into a binary string block
     serialized_embeddings = tf.io.serialize_tensor(self.token_embeddings.read_value())
@@ -165,9 +177,9 @@ class TFLayerModule(tf.Module):
         tf.print(f'Token history shape: {self.token_history.shape}')
         tf.print(f'Token strings shape: {self.token_strings.shape}')
         tf.print(f'Token embeddings shape: {self.token_embeddings.shape}')
-        tf.print(f'Current new token index:')
-        tf.print(self.current_new_token_index)
-        tf.print(self.token_strings)
+        #tf.print(f'Current new token index:')
+        #tf.print(self.current_new_token_index)
+        #tf.print(self.token_strings)
 
       self.is_built.assign(True)
 
