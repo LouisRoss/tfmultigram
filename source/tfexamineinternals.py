@@ -432,21 +432,7 @@ def ExamineLayerPredictions(layer: TFLayerModule, indexes: list[int]):
   for index in range(layer.maxdistance):
     distance += 1
     synaptic_contribution_row = synaptic_contribution[index][:len(token_names)].numpy()
-    token_name = EscapeTokenName(layer.token_strings[index].numpy().decode("utf-8"))
     synaptic_contribution_data.append([f'{distance}'] + list(map(str, synaptic_contribution_row)))
-
-
-
-
-  #for layer_no in range(layer.configuration.GetMaxDistance()):
-  #  distance += 1
-  #  #layer_synaptic_contribution = synaptic_contribution[layer_no - 1]
-  #  collected_layer_synaptic_contribution = tf.gather(synaptic_contribution, indexes, axis=1)
-
-  #  for index in range(len(token_names)):
-  #    layer_synaptic_contribution_row = collected_layer_synaptic_contribution[index][:len(token_names)].numpy()
-  #    token_name = EscapeTokenName(layer.token_strings[index].numpy().decode("utf-8"))
-  #    synaptic_contribution_data.append([f'{distance}', token_name, str(synaptic_contribution[index].numpy())] + list(map(str, layer_synaptic_contribution_row)))
 
   synapticcontributionfilename = GetCurrentInternalFolder() + str(runnumber) + '_layer_predictions.csv'
   with open(synapticcontributionfilename, mode='w', newline='', encoding='utf-8') as synaptic_file:

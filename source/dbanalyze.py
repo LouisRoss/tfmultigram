@@ -74,7 +74,6 @@ def ChainQueryTokensWithNonZeroSum(con):
           df, active_tokens = QueryTokensWithNonZeroSum(con, sequence, distance)
           #print(df)
           activations = df.to_dict(orient='records')
-          #print(activations)
           sorted_items = sorted(activations, key=lambda item: list(item.values())[1], reverse=True)
           for item in sorted_items[:5]:
               values = list(item.values())
@@ -90,12 +89,10 @@ def ChainQueryTokensWithNonZeroSum(con):
                     arbiter[token] = list(activation.values())[1]  # Assuming the first value after 'token' is the relevant one
             print(f'Initial activations for sequence {sequence}: {dict(arbiter)}')
           else:
-            #print(f'Activation keys for sequence {sequence}, distance {distance}: {[activation["Token"] for activation in activations]}')
             common_tokens = set(arbiter.keys()).intersection({activation['Token'] for activation in activations})
             print(f'Common tokens for sequence {sequence}, distance {distance}: {common_tokens}')
             arbiter_temp = {}
             for token in common_tokens:
-                #arbiter[token] = list(next((activation for activation in activations if activation['Token'] == token), {}).values())[1]
                 activation_value = 0
                 for activation in activations:
                     if activation['Token'] == token:
@@ -133,7 +130,6 @@ def Run(internal_number):
         InitializeDuckDB(con)
 
     df = ChainQueryTokensWithNonZeroSum(con)
-    #df = QueryTokensWithNonZeroSum(con, 1, 1, 'once')
     print(df)
 
     # Example query to fetch data from the synaptic_contribution table

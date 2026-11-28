@@ -90,15 +90,9 @@ class TFLayerModule(tf.Module):
     best_col = tf.argmax(col_max_streaks, output_type=tf.int32)
     all_best_cols = tf.cast(col_max_streaks == col_max_streaks[best_col], tf.int32)
     self.token_predictions.assign(tf.reduce_sum(self.synaptic_contribution, axis=0) * all_best_cols)
-    #token_recent_firing = tf.squeeze(tf.reduce_sum(self.token_firing_history, axis=0), axis=0)
-    #synaptic_contribution_sum = tf.cast(tf.math.count_nonzero(synaptic_contribution, axis=1), tf.int32) - token_recent_firing
 
     return self.token_predictions
 
-  def PredictNextToken(self):
-    self.token_predictions.assign(tf.reduce_sum(tf.reduce_sum(self.activeconnections * self.connections, axis=0), axis=0))
-
-    return self.token_predictions
 
   def ClearState(self):
     self.tokens.assign(tf.zeros_like(self.tokens))
@@ -116,8 +110,6 @@ class TFLayerModule(tf.Module):
     self.connectedhistory.assign(self.activeconnections * tf.broadcast_to(self.token_history, [self.maxdistance, self.layer_size, self.layer_size]))
     self.connections.assign_add(tf.cast(tf.greater(self.connectedhistory, 0), tf.int32))
 
-  def PredictNextToken(self):
-    self.token_predictions.assign(tf.reduce_sum(tf.reduce_sum(self.activeconnections * self.connections, axis=0), axis=0))
 
   def PushTokenHistory(self):
     self.token_history.assign(tf.concat([tf.expand_dims(tf.transpose(self.tokens), 0), self.token_history[:-1]], axis=0))
@@ -126,11 +118,7 @@ class TFLayerModule(tf.Module):
     self.AcceptToken(token, embedding)
     self.ForwardConnectTokens()
     self.ConnectHistory()
-    #self.PredictNextToken()
     self.PushTokenHistory()
-    #self.FireTokens()
-
-    #self.token_history.assign(1 - tf.cast(end_of_line, tf.int32) * self.token_history)
     
     tf.cond(end_of_line,
       lambda: self.ClearState(),
@@ -177,9 +165,6 @@ class TFLayerModule(tf.Module):
         tf.print(f'Token history shape: {self.token_history.shape}')
         tf.print(f'Token strings shape: {self.token_strings.shape}')
         tf.print(f'Token embeddings shape: {self.token_embeddings.shape}')
-        #tf.print(f'Current new token index:')
-        #tf.print(self.current_new_token_index)
-        #tf.print(self.token_strings)
 
       self.is_built.assign(True)
 
