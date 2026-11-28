@@ -42,6 +42,8 @@ class ExaminationOption(Enum):
     TOKEN_FIRING_HISTORY = 2
     CONNECTIONS = 3
     SYNAPTIC_CONTRIBUTION = 4
+    LAYER_PREDICTIONS = 5
+    TOKEN_PREDICTIONS = 6
 
 
 def GetNextExaminationNumber():
@@ -138,14 +140,17 @@ def PrintTokenPredictions(layer: TFLayerModule, threshold: int = 20):
   """
   token_predictions = layer.token_predictions.numpy()
   max_prediction = np.max(token_predictions)
-  for i in range(len(token_predictions)):
-    token_count = token_predictions[i]
-    if token_count == max_prediction:
-      predicted_token = layer.token_strings[i].numpy().decode('utf-8')
-      print(f'{predicted_token}({token_count})', end=' ', flush=True)
-  predicted_token_index = np.argmax(token_predictions)
-  predicted_token = layer.token_strings[predicted_token_index].numpy().decode('utf-8')
-  print(f'Predicted token: "{predicted_token}" with count {token_predictions[predicted_token_index]}', flush=True)
+  if max_prediction == 0:
+    print(f'No token predictions above threshold {threshold}.')
+  else:
+    for i in range(len(token_predictions)):
+      token_count = token_predictions[i]
+      if token_count == max_prediction:
+        predicted_token = layer.token_strings[i].numpy().decode('utf-8')
+        print(f'{predicted_token}({token_count})', end=' ', flush=True)
+    predicted_token_index = np.argmax(token_predictions)
+    predicted_token = layer.token_strings[predicted_token_index].numpy().decode('utf-8')
+    print(f'Predicted token: "{predicted_token}" with count {token_predictions[predicted_token_index]}', flush=True)
 
 
 def ExamineTokenHistory(layer: TFLayerModule, indexes: list[int]):
@@ -409,6 +414,68 @@ def ExamineSynapticContribution(layer: TFLayerModule, indexes: list[int]):
     writer = csv.writer(synaptic_file, quoting=csv.QUOTE_ALL, quotechar='"')
     writer.writerows(synaptic_contribution_data)
 
+def ExamineLayerPredictions(layer: TFLayerModule, indexes: list[int]):
+  """
+  Examine the predictions made by each layer.
+  """
+  if len(indexes) == 0:
+    indexes = list(range(layer.configuration.GetLayerSize()))
+  token_names = [layer.token_strings[i].numpy().decode('utf-8') for i in indexes]
+  token_names = [EscapeTokenName(token_name) for token_name in token_names if token_name != '']
+
+  synaptic_contribution = layer.synaptic_contribution
+
+  synaptic_contribution_data = []
+  synaptic_contribution_data.append(['Distance'] + token_names)
+
+  distance = 0
+  for index in range(layer.maxdistance):
+    distance += 1
+    synaptic_contribution_row = synaptic_contribution[index][:len(token_names)].numpy()
+    token_name = EscapeTokenName(layer.token_strings[index].numpy().decode("utf-8"))
+    synaptic_contribution_data.append([f'{distance}'] + list(map(str, synaptic_contribution_row)))
+
+
+
+
+  #for layer_no in range(layer.configuration.GetMaxDistance()):
+  #  distance += 1
+  #  #layer_synaptic_contribution = synaptic_contribution[layer_no - 1]
+  #  collected_layer_synaptic_contribution = tf.gather(synaptic_contribution, indexes, axis=1)
+
+  #  for index in range(len(token_names)):
+  #    layer_synaptic_contribution_row = collected_layer_synaptic_contribution[index][:len(token_names)].numpy()
+  #    token_name = EscapeTokenName(layer.token_strings[index].numpy().decode("utf-8"))
+  #    synaptic_contribution_data.append([f'{distance}', token_name, str(synaptic_contribution[index].numpy())] + list(map(str, layer_synaptic_contribution_row)))
+
+  synapticcontributionfilename = GetCurrentInternalFolder() + str(runnumber) + '_layer_predictions.csv'
+  with open(synapticcontributionfilename, mode='w', newline='', encoding='utf-8') as synaptic_file:
+    writer = csv.writer(synaptic_file, quoting=csv.QUOTE_ALL, quotechar='"')
+    writer.writerows(synaptic_contribution_data)
+
+
+def ExamineTokenPredictions(layer: TFLayerModule, indexes: list[int]):
+  """
+  Examine the predictions made by each layer.
+  """
+  if len(indexes) == 0:
+    indexes = list(range(layer.configuration.GetLayerSize()))
+  token_names = [layer.token_strings[i].numpy().decode('utf-8') for i in indexes]
+  token_names = [EscapeTokenName(token_name) for token_name in token_names if token_name != '']
+
+  token_predictions = layer.token_predictions
+
+  token_prediction_data = []
+  token_prediction_data.append(token_names)
+
+  token_prediction_row = token_predictions[:len(token_names)].numpy()
+  token_prediction_data.append(list(map(str, token_prediction_row)))
+
+  tokenpredictionfilename = GetCurrentInternalFolder() + str(runnumber) + '_token_predictions.csv'
+  with open(tokenpredictionfilename, mode='w', newline='', encoding='utf-8') as predictions_file:
+    writer = csv.writer(predictions_file, quoting=csv.QUOTE_ALL, quotechar='"')
+    writer.writerows(token_prediction_data)
+
 
 def ExamineLayerState(layer: TFLayerModule, settings: Dict):
   """
@@ -428,6 +495,10 @@ def ExamineLayerState(layer: TFLayerModule, settings: Dict):
 
   if ExaminationOption.SYNAPTIC_CONTRIBUTION in options:
     ExamineSynapticContribution(layer, indexes)
+  if ExaminationOption.LAYER_PREDICTIONS in options:
+    ExamineLayerPredictions(layer, indexes)
+  if ExaminationOption.TOKEN_PREDICTIONS in options:
+    ExamineTokenPredictions(layer, indexes)
   if ExaminationOption.TOKEN_HISTORY in options:
     ExamineTokenHistory(layer, indexes)
   if ExaminationOption.TOKEN_FIRING_HISTORY in options:
