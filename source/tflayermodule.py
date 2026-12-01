@@ -79,8 +79,8 @@ class TFLayerModule(tf.Module):
 
   def FireTokens(self):
     self.token_firing.assign(self.tokens * self.maxdistance)
+    #self.token_firing_history.assign(tf.maximum(tf.subtract(self.token_firing_history, 1), 0))
     self.token_firing_history.assign(tf.concat([tf.expand_dims(tf.transpose(self.token_firing), 0), self.token_firing_history[:-1]], axis=0))
-    self.token_firing_history.assign(tf.maximum(tf.subtract(self.token_firing_history, 1), 0))
     expanded_firing_history = tf.broadcast_to(self.token_firing_history, [self.maxdistance, self.layer_size, self.layer_size])
     layer_contribution = expanded_firing_history * self.connections
     self.synaptic_contribution.assign(tf.reduce_sum(layer_contribution, axis=2))
