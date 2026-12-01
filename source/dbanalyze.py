@@ -40,7 +40,7 @@ def InitializeDuckDB(con):
         """)
         print(f'Created table {synaptic_table_name} from {csv_file}')
 
-def QueryTokensWithNonZeroSum(con, sequence: int, distance: int):
+def QueryTokensWithNonZeroSum(con, log_file, sequence: int, distance: int):
     # Fetch column names for the specified distance table
     columns = con.execute(f"""
         SELECT column_name 
@@ -51,6 +51,7 @@ def QueryTokensWithNonZeroSum(con, sequence: int, distance: int):
     column_names = [col[0] for col in columns[3:]]
 
     # Build a query to check which ones have a non-zero sum
+    print(f' {distance}', end=' ')
     sum_checks = ", ".join([f"SUM({c}) AS {c}" for c in column_names])
     sums_result = con.execute(f"SELECT {sum_checks} FROM synaptic_contribution_{sequence} WHERE distance = {distance}").fetchone()
 
@@ -59,25 +60,34 @@ def QueryTokensWithNonZeroSum(con, sequence: int, distance: int):
         name for name, total in zip(column_names, sums_result) if total != 0
     ]
     predicates = " AND ".join([f"{c} != 0" for c in active_columns])
+    if len(active_columns) > 0:
+        predicates = " AND " + predicates
 
     # Query your final data with just the active columns
-    print(f'Active columns with non-zero sum for distance {distance}: {active_columns}')
-    final_query = f"SELECT token, {', '.join(active_columns)} FROM synaptic_contribution_{sequence} WHERE distance = {distance} AND {predicates}"
+    log_file.write(f'Active columns with non-zero sum for distance {distance}: {active_columns}\n')
+    final_query = f"SELECT token, {', '.join(active_columns)} FROM synaptic_contribution_{sequence} WHERE distance = {distance} {predicates}"
     df = con.execute(final_query).df()
-    print(df)
+    #log_file.write(df.to_string())
     return df, active_columns
 
-def ChainQueryTokensWithNonZeroSum(con):
-    for sequence in range(1, 9):  # Assuming distances from 1 to 5
+def ChainQueryTokensWithNonZeroSum(con, log_file):
+    sequence_count = con.execute("SELECT COUNT(*) FROM duckdb_tables()").fetchone()[0]
+    print(f'Proccessing {sequence_count} sequences for token predictions.')
+    for sequence in range(1, sequence_count + 1):
+        log_file.write(f'--------------------------------- Processing sequence {sequence} -------------------------------\n')
+        print(f'Processing sequence {sequence}, distance ', end=' ')
         arbiter = {}
-        for distance in range(1, sequence + 1):
-          df, active_tokens = QueryTokensWithNonZeroSum(con, sequence, distance)
+        max_distance = con.execute(f"SELECT MAX(distance) FROM synaptic_contribution_{sequence}").fetchone()
+        max_distance = min(max_distance[0], sequence)
+        for distance in range(1, max_distance + 1):
+          df, active_tokens = QueryTokensWithNonZeroSum(con, log_file, sequence, distance)
           #print(df)
           activations = df.to_dict(orient='records')
-          sorted_items = sorted(activations, key=lambda item: list(item.values())[1], reverse=True)
+          sorted_items = sorted(activations, key=lambda item: list(item.values())[1] if len(list(item.values())) > 1 else 0, reverse=True)
           for item in sorted_items[:5]:
               values = list(item.values())
-              print(f"{values[0]}: {values[1]}")
+              if len(values) > 1:
+                  log_file.write(f"{values[0]}: {values[1]}\n")
 
           if distance == 1:
             for activation in activations:
@@ -86,11 +96,13 @@ def ChainQueryTokensWithNonZeroSum(con):
                 if token in ['period_', 'question_', 'exclamation_']:
                     arbiter[token] = 1
                 else:
-                    arbiter[token] = list(activation.values())[1]  # Assuming the first value after 'token' is the relevant one
-            print(f'Initial activations for sequence {sequence}: {dict(arbiter)}')
+                    activation_values = list(activation.values())
+                    if len(activation_values) > 1:
+                        arbiter[token] = activation_values[1]
+            log_file.write(f'Initial activations for sequence {sequence}: {dict(arbiter)}\n')
           else:
             common_tokens = set(arbiter.keys()).intersection({activation['Token'] for activation in activations})
-            print(f'Common tokens for sequence {sequence}, distance {distance}: {common_tokens}')
+            log_file.write(f'Common tokens for sequence {sequence}, distance {distance}: {common_tokens}\n')
             arbiter_temp = {}
             for token in common_tokens:
                 activation_value = 0
@@ -102,16 +114,21 @@ def ChainQueryTokensWithNonZeroSum(con):
                         elif token in ['comma_']:
                             activation_value = 2
                         else:
-                            activation_value = list(activation.values())[1]
+                            activation_value = list(activation.values())[1] if len(list(activation.values())) > 1 else 0
                         break
                 arbiter_temp[token] = arbiter[token] + activation_value
             arbiter = arbiter_temp  # Update the original arbiter with the new values
-        print(f'Aggregated activations for sequence {sequence}: {arbiter}')
+          log_file.write('\n')
+        print()
+        log_file.write(f'Aggregated activations for sequence {sequence}: {arbiter}\n')
         if len(arbiter) > 0:
+            log_file.write(f'Predicted next token for sequence {sequence}: {max(arbiter, key=arbiter.get)}\n')
             print(f'Predicted next token for sequence {sequence}: {max(arbiter, key=arbiter.get)}')
         else:
+            log_file.write(f'No common tokens found for sequence {sequence}, no next token predicted.\n')
             print(f'No common tokens found for sequence {sequence}, no next token predicted.')
         print()
+        log_file.write('\n\n')
 
 
 def Run(internal_number):
@@ -129,21 +146,14 @@ def Run(internal_number):
 
         InitializeDuckDB(con)
 
-    df = ChainQueryTokensWithNonZeroSum(con)
-    print(df)
+    analyze_path = f'./'
+    if internal_number >= 0:
+        analyze_path = f'{CSV_SOURCE_FOLDER}{internal_number}'
+    with open(analyze_path + '/analyze.log', 'w', encoding='utf-8') as analyze_file:
+        df = ChainQueryTokensWithNonZeroSum(con, analyze_file)
+        #analyze_file.write(df.to_string())
 
-    # Example query to fetch data from the synaptic_contribution table
-    result = con.execute('SELECT * FROM synaptic_contribution_1').fetchall()
-    print(f'Fetched {len(result)} rows from synaptic_contribution_1 table.')
-
-    result = con.execute('SELECT token, once FROM synaptic_contribution_1 WHERE distance = 1 AND once > 0').fetchall()
-    for row in result:
-        print(f'Token: {row[0]}, Once: {row[1]}')
-
-    result = con.execute('SELECT SUM(upon) FROM synaptic_contribution_1 WHERE distance = 2').fetchall()
-    print(f'Sum of "upon" for distance = 2: {result[0][0]}')
-
-    # Close the connection
+     # Close the connection
     con.close()
 
 # Execution starts here.
