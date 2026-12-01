@@ -60,27 +60,13 @@ def IsEndOfLine(token: str) -> bool:
   """
   return token in ['.', '!', '?']
 
-"""
-def PrintTokenPredictions(layer: TFLayerModule, threshold: int = 20):
-  token_predictions = layer.token_predictions.numpy()
-  for i in range(len(token_predictions)):
-    token_count = token_predictions[i]
-    if token_count > threshold:
-      predicted_token = layer.token_strings[i].numpy().decode('utf-8')
-      print(f'{predicted_token}({token_count})', end=' ', flush=True)
-  print()
-  predicted_token_index = np.argmax(token_predictions)
-  predicted_token = layer.token_strings[predicted_token_index].numpy().decode('utf-8')
-  print(f'Predicted token: "{predicted_token}" with count {token_predictions[predicted_token_index]}', flush=True)
-  print()
-"""
 
-def FilterTokenPredictions(layer: TFLayerModule, predicted_indices: list[int]) -> None:
+def FilterTokenPredictions(layer: TFLayerModule) -> None:
   """
   Filter the token predictions from the layer based on a threshold.
   Returns a list of predicted tokens that exceed the threshold.
   """
-  token_indices = predicted_indices
+  token_indices = tf.squeeze(tf.where(layer.token_predictions), axis=-1).numpy()
   for predicted_token_index in token_indices:
     predicted_token = layer.token_strings[predicted_token_index].numpy().decode('utf-8')
     if IsEndOfLine(predicted_token):
@@ -94,7 +80,7 @@ def Run(simulationNumber: int, configuration: MultigramConfiguration, prompt: li
   Run the simulation described by the given configuration.
   """
   #tf.debugging.set_log_device_placement(True)
-  # Load dictionary from a file
+  # Load embeddings dictionary from a file
   if os.path.exists("/record/embeddings.json"):
     print(f'Loading existing embeddings from file.')
     with open("/record/embeddings.json", "r") as f:
@@ -116,19 +102,13 @@ def Run(simulationNumber: int, configuration: MultigramConfiguration, prompt: li
   start_of_line_embedding = Get_embedding('>>>')
   layer(tf.constant(datafolder), tf.constant('>>>'), tf.constant(start_of_line_embedding), tf.constant(False), tf.constant(False))
   PrintTokenPredictions(layer, 1)
-  #token_predictions = layer.token_predictions.numpy()
-  #for i in range(len(token_predictions)):
-  #  token = token_predictions[i]
-  #  if token > 20:
-  #    predicted_token = layer.token_strings[i].numpy().decode('utf-8')
-  #    print(f'{predicted_token}({token})', end=' ', flush=True)
 
-  #print(token_predictions, flush=True)
   for token in prompt:
     embedding = Get_embedding(token)
     end_of_line = IsEndOfLine(token)
     print(f'Calling model with prompt token "{token}"')
     layer(tf.constant(datafolder), tf.constant(token), tf.constant(embedding), tf.constant(end_of_line), tf.constant(False))
+    FilterTokenPredictions(layer)
     PrintTokenPredictions(layer, 1)
     ExamineLayerState(layer, settings)
     if end_of_line:
@@ -138,17 +118,8 @@ def Run(simulationNumber: int, configuration: MultigramConfiguration, prompt: li
   story_done = False
   while not story_done:
     # Get the next token prediction from the layer.
-    #token_predictions = layer.token_predictions.numpy()
-    predicted_indices = tf.squeeze(tf.where(layer.token_predictions), axis=-1).numpy()
-    FilterTokenPredictions(layer, predicted_indices)
     predicted_token_index = np.argmax(layer.token_predictions.numpy())
     predicted_token = layer.token_strings[predicted_token_index].numpy().decode('utf-8')
-
-    #print(token_predictions, flush=True)
-    #predicted_indices = tf.squeeze(tf.where(token_predictions == tf.reduce_max(token_predictions)), axis=-1).numpy()
-    #predicted_token_index = np.random.choice(predicted_indices)  # Randomly choose among the highest predictions
-    #predicted_token_index = np.argmax(token_predictions)
-    #predicted_token = layer.token_strings[predicted_token_index].numpy().decode('utf-8')
 
     embedding = Get_embedding(predicted_token)
     end_of_line = IsEndOfLine(predicted_token)
@@ -156,10 +127,9 @@ def Run(simulationNumber: int, configuration: MultigramConfiguration, prompt: li
     # Execute the tick with the predicted token and its embedding.
     print(f'Calling model with predicted token "{predicted_token}"')
     layer(tf.constant(datafolder), tf.constant(predicted_token), tf.constant(embedding), tf.constant(end_of_line), tf.constant(False))
+    FilterTokenPredictions(layer)
     PrintTokenPredictions(layer, 1)
     ExamineLayerState(layer, settings)
-
-    #print(predicted_token, end=' ', flush=True)
 
     if end_of_line:
       # If we reach the end of a line, we can decide to stop or continue based on some condition.
@@ -220,5 +190,6 @@ if __name__ == "__main__":
   #prompt = ['tim', 'went', 'to', 'his', 'friend', ',', 'sarah']
   #prompt = ['she', 'put', 'her', 'hand']
   #prompt = ['in', 'the', 'end', ',', 'tim', 'won']
+  #prompt = ['the', 'rabbit', 'said', ',', 'if', 'you']
   prompt = ['from', 'that', 'night']
   Run(simulationNumber, configuration, prompt)
